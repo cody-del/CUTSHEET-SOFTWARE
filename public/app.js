@@ -11,7 +11,7 @@ import './auth-guard.js';
 import {workspaceNav,breadcrumbs,backLink,installNavigationGuard,navigateState} from './workspace-nav.js';
 import {openingPrice,quotePricing} from './quote-pricing.js';
 import {quoteAdjustmentFields,parseQuoteAmount} from './quote-adjustments.js';
-import {nextQuoteLine,duplicateQuoteLine} from './quote-line-defaults.js';
+import {nextQuoteLine,duplicateQuoteLine,copyOpening} from './quote-line-defaults.js';
 import {EWF_ID,ewfMeasurement,isElegant,defaultEwf,normalizeEwf,ewfDimensionError} from './elegant.js';
 import {ewfEditor,ewfPriceSummary} from './elegant-editor.js';
 import {BROADLEAF_ID,defaultBroadleaf,normalizeBroadleaf,broadleafFrames,broadleafDimensionError} from './broadleaf.js';
@@ -580,8 +580,8 @@ function action(name){if(remoteSaving&&(orderEditing()||revisionEditing()))retur
     let o;
     if(quote)o=duplicateQuoteLine(j,source.id,uid());
     else{
-      o=structuredClone(source);if(isShutterLine(o)){o.sizeMethod='S';if(!isSliding(o))o.mount='I';}
-      o.id=uid();o.name=(o.name+' (copy)').slice(0,80);j.openings.push(o);
+      o=copyOpening(source,j,uid());if(isShutterLine(o)){o.sizeMethod='S';if(!isSliding(o))o.mount='I';}
+      o.name=(o.name+' (copy)').slice(0,80);j.openings.push(o);
     }
     activeOpening=o.id;tab='openings';rememberEditorView();save();render();focusOpening();
     toast(quote?`Line ${sourceNumber} copied to line ${sourceNumber+1}.`:'Opening duplicated. Adjust the name and measurements.');return;

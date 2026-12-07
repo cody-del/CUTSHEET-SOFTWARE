@@ -3,12 +3,20 @@ import {EWF_ID,nextEwf} from './elegant.js';
 import {BROADLEAF_ID,nextBroadleaf} from './broadleaf.js';
 import {isSliding,setSliding} from './sliding.js';
 
-// A duplicate keeps every line-specific value, including nested product options
-// and a manual unit price. Its position supplies the new displayed line number.
+// New ShutterSmart copies use flat outside stiles, even when the source is an
+// older regular-stile opening. Meeting stiles still follow the panel layout.
+export function copyOpening(source,record,newId){
+  const copy={...structuredClone(source),id:newId};
+  if(productId(lineProduct(source,record))==='shuttersmart')copy.stile='Flat';
+  return copy;
+}
+
+// Keep dimensions, nested product options and manual pricing. The new line's
+// position supplies its displayed number; outside stiles use the shop default.
 export function duplicateQuoteLine(quote,sourceId,newId){
   const index=quote.openings.findIndex(line=>line.id===sourceId);
   if(index<0)throw new Error('Select a line to duplicate.');
-  const copy={...structuredClone(quote.openings[index]),id:newId};
+  const copy=copyOpening(quote.openings[index],quote,newId);
   quote.openings.splice(index+1,0,copy);
   if(Object.hasOwn(quote.unitPrices??{},sourceId))quote.unitPrices[newId]=quote.unitPrices[sourceId];
   return copy;
