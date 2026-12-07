@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {nextQuoteLine,duplicateQuoteLine} from '../public/quote-line-defaults.js';
+import {nextQuoteLine,duplicateQuoteLine,copyOpening} from '../public/quote-line-defaults.js';
+import {calculate} from '../calculations.mjs';
 import {quotePricing} from '../public/quote-pricing.js';
 const defaults={id:'new-opening',name:'Opening 2',width:null,height:null,quantity:1,left:1,right:1,louver:4,frame:'ST',sides:'4W',mount:'I',sizeMethod:'S',color:'W',tilt:'Back',stile:'Flat',divider:0,divisionMode:'divider',notes:''};
 const prices={shuttersmart:{rateCents:2500,minimumAreaHundredths:0,version:2}};
@@ -76,4 +77,32 @@ test('new ShutterSmart quote lines use Flat without altering saved Regular openi
  const line=nextQuoteLine(previous,{},defaults,prices);
  assert.equal(line.stile,'Flat');
  assert.equal(previous.stile,'Reg');
+});
+
+test('duplicating legacy Regular ShutterSmart openings uses Flat without changing the original or its price',()=>{
+ for(const productId of [undefined,'shuttersmart']){
+  const source={...defaults,id:'original',width:35,height:35.625,left:0,right:1,stile:'Reg',...(productId?{productId}:{})};
+  const before=structuredClone(source),quote={productId:'shuttersmart',openings:[source],unitPrices:{original:33000}};
+  const copied=duplicateQuoteLine(quote,'original','copied');
+  assert.deepEqual(copied,{...before,id:'copied',stile:'Flat'});
+  assert.deepEqual(source,before);assert.equal(quote.unitPrices.copied,33000);
+  assert.deepEqual(calculate(copied).parts.filter(p=>p.name.startsWith('Stile')).map(p=>[p.name,p.quantity]),[['Stile · flat',2]]);
+  assert.equal(copyOpening(source,{},'standalone').stile,'Flat');
+ }
+});
+
+test('flat outside-stile copies keep regular meeting stiles at the center pair only',()=>{
+ const source={...defaults,id:'original',width:89.75,height:47.75,stile:'Reg',quantity:1,tposts:{construction:'two-piece',positions:[24,66.25],sections:[{left:1,right:0},{left:1,right:1},{left:0,right:1}]}};
+ const copied=copyOpening(source,{},'copied');
+ assert.deepEqual(calculate(copied).parts.filter(p=>p.name.startsWith('Stile')).map(p=>[p.name,p.quantity]),[['Stile · regular',2],['Stile · flat',6]]);
+ assert.equal(source.stile,'Reg');assert.deepEqual(copied.tposts,source.tposts);assert.notEqual(copied.tposts,source.tposts);
+});
+
+test('duplicating other products preserves their stile options',()=>{
+ for(const identity of [{productId:'starwood'},{productId:'elegant-shutters'},{productId:'elegant-ewf-shades'},{productId:'other'}]){
+  for(const explicit of [false,true]){
+   const source={id:'original',name:'Other product',stile:'Reg',...(explicit?identity:{})};
+   assert.deepEqual(copyOpening(source,identity,'copied'),{...source,id:'copied'});
+  }
+ }
 });
