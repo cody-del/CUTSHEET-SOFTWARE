@@ -10,20 +10,26 @@ const atPrintPrecision=(actual,expected,decimals,label)=>{
   // Allow only that rounding interval, plus floating-point noise, not millimeter drift.
   assert.ok(Math.abs(actual-expected)<=0.5*10**-decimals+1e-8,`${label}: ${actual} != printed ${expected}`);
 };
-for(const ref of printedReferences)test(`printed order ${ref.id}: all cuts, counts, profiles, machining and gap`,()=>{
+for(const ref of printedReferences)test(`printed order ${ref.id}: source cuts plus approved T-post width allowance`,()=>{
   const r=calculate(ref.opening);
   assert.deepEqual(r.warnings,[]);
   assert.equal(r.parts.length,ref.parts.length);
   for(const[name,section,length,quantity,profile]of ref.parts){
     const part=r.parts.find(p=>p.name===name&&(p.section??null)===section);
     assert.ok(part,`${name} / ${section}`);
-    atPrintPrecision(part.length,length,1,`${name} / ${section}`);
+    // Historical printouts remain unchanged evidence. The shop requested an
+    // additional 1/16 inch per T-post panel on 2026-12-07.
+    const widthAllowance=ref.opening.tposts&&['Louvers','Top rail','Bottom rail','Divider rail'].includes(name)?25.4/16:0;
+    atPrintPrecision(part.length,length+widthAllowance,1,`${name} / ${section}`);
     assert.equal(part.quantity,quantity);assert.equal(part.profile,profile);
   }
   assert.equal(r.hinges.length,ref.hinges.length);
   ref.hinges.forEach((v,i)=>atPrintPrecision(r.hinges[i],v,0,`Hinge ${i+1}`));
   assert.equal(r.machining.length,Object.keys(ref.machining).length);
-  for(const [label,value]of Object.entries(ref.machining))atPrintPrecision(r.machining.find(m=>m.label===label)?.value,value,1,label);
+  for(const [label,value]of Object.entries(ref.machining)){
+    const midpointAllowance=ref.opening.tposts&&/^Section \d+ louver midpoint$/.test(label)?25.4/32:0;
+    atPrintPrecision(r.machining.find(m=>m.label===label)?.value,value+midpointAllowance,1,label);
+  }
   atPrintPrecision(r.gap,ref.gap,1,'Light gap');assert.equal(r.louversPerPanel,ref.louversPerPanel);
 });
 

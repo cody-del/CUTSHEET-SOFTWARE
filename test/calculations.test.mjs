@@ -67,12 +67,12 @@ test('all fourteen panel arrangements preserve equal sizing and rail/stile quant
 });
 
 const tpostBase={...base,width:48,tposts:{construction:'two-piece',positions:[24],sections:[{left:1,right:0},{left:0,right:1}]}};
-test('T-post section sizes use the source deductions and react independently to centerline movement',()=>{
+test('T-post section sizes include the shop width allowance and react independently to centerline movement',()=>{
  const r=calculate(tpostBase);assert.deepEqual(r.warnings,[]);assert.equal(r.sections.length,2);
  // Independent source deductions for a 48 x 59.75 opening, standard inside frame, Smart tilt.
  // Opening deduction 1/8 inch; outer frame 25 mm; half post 23 mm; stiles 81 mm;
  // inter-panel allowance 2 mm. Louver cut subtracts 2 x 11.5 mm from rail cut.
- const expectedRail=(24-0.125/2)*25.4-25-23-81-2;
+ const expectedRail=(24-0.125/2)*25.4-25-23-81-2+25.4/16;
  for(const section of r.sections){assert.ok(Math.abs(section.railLength-expectedRail)<1e-8);assert.ok(Math.abs(section.louverLength-(expectedRail-23))<1e-8);}
  const moved=calculate({...tpostBase,tposts:{...tpostBase.tposts,positions:[25]}});
  assert.ok(Math.abs(moved.sections[0].louverLength-r.sections[0].louverLength-25.4)<1e-8);
