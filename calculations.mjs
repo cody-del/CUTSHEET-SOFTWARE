@@ -4,7 +4,8 @@ import {FRAME_STYLES,FRAME_EDGES,frameStyle,frameNotice,frameCuttingPlan,normali
 import {isSliding,slidingGeometry,slidingCode,slidingDimensionError} from './public/sliding.js';
 import workbook from './source/workbook.json' with {type:'json'};
 import {WorkbookEngine} from './engine.mjs';
-export const VERSION='20170211FCNew / app 0.5';
+export const VERSION='20170211FCNew / app 0.6';
+const TPOST_PANEL_WIDTH_ALLOWANCE_MM=25.4/16;
 export const FRAMES={ST:'Standard',DS:'Designer',EX:'Extended',ZF:'Z-frame',TR:'Trim frame',HS:'Hanging strip',NF:'No frame'};
 export const SCOPE='Standard, T-post, bypass and tripass Shutter Smart shutters, 3 or 4 inch louvers.';
 export const SOURCE_URL='https://docs.google.com/spreadsheets/d/1FGIwG2DLI-5FSbQ9KTH9_tn0t5dYAbkG/edit';
@@ -91,6 +92,13 @@ function openingEngine(o){
   if(hasTposts(o)){
     o.tposts.positions.forEach((value,i)=>overrides['INPUT SCREEN!'+['G31','J31','M31','P31'][i]]=value);
     o.tposts.sections.forEach((section,i)=>{overrides['INPUT SCREEN!'+['E31','H31','K31','N31','Q31'][i]]=section.left;overrides['INPUT SCREEN!'+['F31','I31','L31','O31','R31'][i]]=section.right;});
+    // Owner-approved fitting change: add 1/16 inch after each section is divided
+    // into panels. Its rails, louvers, midpoint and width checks all follow this
+    // value; frames, post centerlines and every vertical dimension stay intact.
+    o.tposts.sections.forEach((_,i)=>{
+      const cell='S'+(41+i),formula=workbook['CALCULATION (2)'][cell];
+      overrides['CALCULATION (2)!'+cell]=`=(${formula.slice(1)})+${TPOST_PANEL_WIDTH_ALLOWANCE_MM}`;
+    });
   }
   return new WorkbookEngine(workbook,overrides);
 }
