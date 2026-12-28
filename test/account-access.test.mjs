@@ -73,6 +73,10 @@ test('account endpoints isolate contact records, jobs, PDFs and writes; legacy c
  assert.equal((await f.run('company-save',{version:0,fields:{name:'Account A Company',terms:'Account A terms'}})).status,200);
  assert.equal((await f.run('company-get',undefined,B)).value.company.name,'');
  assert.equal((await f.run('company-save',{version:1,ownerId:A,fields:{name:'Overwrite A'}},B)).status,409);
+ assert.equal((await f.run('sales-goal-save',{version:0,amountCents:8500000})).status,200);
+ assert.equal((await f.run('sales',undefined,B)).value.salesGoal.amountCents,null);
+ assert.equal((await f.run('sales-goal-save',{version:1,amountCents:100,ownerId:A},B)).status,409);
+ assert.equal((await f.run('sales')).value.salesGoal.amountCents,8500000);
  assert.equal((await f.run('company-get')).value.company.name,'Account A Company');
  assert.equal((await f.run('company-get',undefined,null)).status,401);
  assert.equal((await f.run('sales-get',{kind:'contact',id:'customer-a'},B)).status,404);
