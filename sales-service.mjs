@@ -1,7 +1,7 @@
 import {removedFromProduction} from './production-removal.mjs';
 import {isOrderCompleted,activeOrders} from './public/order-lifecycle.js';
 import {emptyCompanyProfile,validateCompanyProfile} from './company-profile.mjs';
-import {orderFinancials,salesFinancials} from './public/order-finance.js';
+import {orderActivity,orderFinancials,salesFinancials} from './public/order-finance.js';
 import {orderReadiness,orderManufacturingOpenings} from './order-manufacturing.mjs';
 import {quotePricing} from './public/quote-pricing.js';
 import {PRODUCTS,productId,productFor,productName,lineProduct,isManufacturingLine,manufacturingOpenings,hasManufacturingLines,quoteProductNames,supportsCutSheets,CUT_SHEETS_ONLY} from './public/products.js';
@@ -81,7 +81,12 @@ function openings(value,record,pricingFor,allowIncomplete=false){
     return o;
   });
 }
-const summary=q=>({id:q.id,productId:productId(q),productLabel:q.productLabel,productNames:quoteProductNames(q),manufacturingOpeningCount:manufacturingOpenings(q).length,contactId:q.contactId,number:q.number,name:q.name,status:q.status,completedAt:q.completedAt,completedBy:q.completedBy,orderId:q.orderId,quoteId:q.quoteId,createdAt:q.createdAt,updatedAt:q.updatedAt,version:q.version,openingCount:q.openings.length,total:quoteTotals(q).total,unpriced:quoteTotals(q).unpriced});
+function summary(q){
+  const {lines,total,unpriced}=quoteTotals(q);
+  // Use the measured area for each unit, before any billable minimum. Round only for display.
+  const squareFeet=lines.reduce((sum,line,i)=>sum+line.area*q.openings[i].quantity,0);
+  return {id:q.id,productId:productId(q),productLabel:q.productLabel,productNames:quoteProductNames(q),manufacturingOpeningCount:manufacturingOpenings(q).length,contactId:q.contactId,number:q.number,name:q.name,status:q.status,completedAt:q.completedAt,completedBy:q.completedBy,orderId:q.orderId,quoteId:q.quoteId,createdAt:q.createdAt,updatedAt:q.updatedAt,version:q.version,openingCount:q.openings.length,total,unpriced,squareFeet};
+}
 export async function runSales(state,operation,data,time,publish,actorName='Owner'){
   state.contacts??={};state.quotes??={};state.orders??={};state.salesCounters??={quote:0,order:0};state.pricing??={rateCents:null,minimumAreaHundredths:0,version:0};
   state.productPricing??={};
@@ -90,7 +95,10 @@ export async function runSales(state,operation,data,time,publish,actorName='Owne
   const touch=r=>{r.version++;r.updatedAt=time;return r;};
   const active=collection=>Object.values(collection).filter(r=>!r.deletedAt);
   const recordSummary=q=>({...summary(q),customerName:contactName(q.customer||state.contacts[q.contactId]||{}),orderDeleted:!!state.orders[q.orderId]?.deletedAt});
-  const orderSummary=q=>({...summary(q),released:!!state.jobs[q.id],productionStage:hasManufacturingLines(q)?removedFromProduction(state,q.id)?'removed':production(state.jobs[q.id]).key:null,financials:orderFinancials(q,quoteTotals(q).total),readiness:orderReadiness(q,!!state.jobs[q.id])});
+  const orderSummary=q=>{
+    const record=summary(q);
+    return {...record,released:!!state.jobs[q.id],productionStage:hasManufacturingLines(q)?removedFromProduction(state,q.id)?'removed':production(state.jobs[q.id]).key:null,financials:orderFinancials(q,record.total),readiness:orderReadiness(q,!!state.jobs[q.id])};
+  };
   // Keep deletedAt intact so linked records stay readable without reactivating the contact.
   if(operation==='contact-archive'||operation==='contact-unarchive'){
     const contact=get(state.contacts,data.id,true);
@@ -136,7 +144,7 @@ export async function runSales(state,operation,data,time,publish,actorName='Owne
     return {productId:product.id,pricing};
   }
   if(operation==='sales'){
-    const orders=active(state.orders).map(q=>({...orderSummary(q),customerName:contactName(q.customer||state.contacts[q.contactId]||{})}));
+    const orders=active(state.orders).map(q=>({...orderSummary(q),activity:orderActivity(q),customerName:contactName(q.customer||state.contacts[q.contactId]||{})}));
     const deleted={contacts:[],quotes:[],orders:[]},archivedContacts=[];
     for(const kind of Object.keys(deleted)){
       for(const r of Object.values(state[kind])){

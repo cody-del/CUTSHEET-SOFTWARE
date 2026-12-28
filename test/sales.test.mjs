@@ -13,6 +13,8 @@ import {printedReferences} from './printed-reference-cases.mjs';
 import {parseMeasurement} from '../public/measurements.js';
 import {finishingStages,productionChecks,openingCheckStatus,production} from '../public/shop-state.js';
 import {contactAddressFields} from '../public/contact-address.js';
+import {salesMetrics,metricBreakdown,salesOverview,salesPeriod,shopDay} from '../public/home-sales.js';
+import {orderActivity,orderFinancials} from '../public/order-finance.js';
 const password='test-owner-password',secret='test-signing-key-with-more-than-32-characters';
 const contact={firstName:'Alex',lastName:'Rivera',address:'123 Example Lane\nNaples, FL',phone:'555-0100',email:'alex@example.com',notes:'PRIVATE: site access instructions'};
 const opening={id:'opening-1',name:'Living room',width:36,height:59.5,quantity:2,left:1,right:1,louver:4,frame:'TR',sides:'4W',mount:'I',sizeMethod:'S',color:'W',tilt:'Back',stile:'Flat',divider:0,divisionMode:'divider',notes:'Keep panels labeled.'};
@@ -341,6 +343,90 @@ test('explicit nonmanufacturing lines in a default quote never enter manufacturi
 
 const receipt=(id,amountCents)=>({id,amountCents,receivedOn:'2026-10-17',method:'check',note:'Test receipt'});
 const confirmation=(order,saleTotalCents=70000,paid=20000)=>({id:order.id,version:order.version,confirmationId:'confirm-1',saleTotalCents,payment:receipt('initial-1',paid)});
+
+test('rolling sales periods include today and the preceding 29 Eastern calendar days',()=>{
+ const range=salesPeriod('30d','2026-03-10');
+ assert.equal(range.includes('2026-02-08'),false);
+ assert.equal(range.includes('2026-02-09'),true);
+ assert.equal(range.includes('2026-03-10'),true);
+ assert.equal(range.includes('2026-03-11'),false);
+ assert.equal(shopDay(Date.parse('2026-03-09T03:59:59Z')),'2026-03-08');
+ assert.equal(shopDay(Date.parse('2026-03-09T04:00:00Z')),'2026-03-09');
+ assert.equal(salesPeriod('2026-01','2026-01-05').previous,'2025-12');
+ assert.equal(salesPeriod('2025-12','2026-01-05').next,'2026-01');
+ assert.equal(salesPeriod('2026-01','2026-01-05').next,null);
+ assert.equal(salesPeriod('2026-13','2026-01-05').mode,'30d');
+ assert.equal(salesPeriod('2024-02','2026-01-05').includes('2024-02-29'),true);
+});
+
+test('month view separates the date quoted, sale confirmation, deposit and later receipts',()=>{
+ const order={finance:{confirmedAt:Date.parse('2026-02-01T05:15:00Z'),saleTotalCents:120000,payments:[
+  {receivedOn:'2026-02-02',amountCents:50000,voidedAt:1},
+  {receivedOn:'2026-02-03',amountCents:40000},
+  {receivedOn:'2026-03-01',amountCents:15000},
+  {receivedOn:'2026-03-01',amountCents:5000}
+ ]}};
+ const at=Date.parse('2026-02-01T04:59:59Z');
+ const sales={quotes:[{createdAt:at,openingCount:2,total:125000,squareFeet:80,orderId:'one',status:'ordered'}],
+  orders:[{...order,createdAt:at,financials:orderFinancials(order),activity:orderActivity(order),squareFeet:82}]};
+ const totals=key=>Object.values(salesMetrics(sales,salesPeriod(key,'2026-03-30'))).map(m=>m.cents);
+ assert.deepEqual(totals('2026-01'),[125000,0,0,0,0]);
+ assert.deepEqual(totals('2026-02'),[0,120000,40000,40000,60000]);
+ assert.deepEqual(totals('2026-03'),[0,0,0,20000,0]);
+ assert.deepEqual(totals('30d'),[0,0,0,20000,0]);
+ assert.deepEqual(totals('all'),[125000,120000,40000,60000,60000]);
+ const march=salesPeriod('2026-03','2026-03-30');
+ assert.match(metricBreakdown(sales,'received',march),/\$200\.00/);
+ assert.match(salesOverview(sales,march),/March 2026/);
+ assert.doesNotMatch(salesOverview(sales,march),/NaN|undefined/);
+});
+
+test('home totals use priced quotes and confirmed sales with actual area, including quantities and completed orders',async t=>{
+ const f=await fixture(t);
+ const q=await quote(f,{items:[opening,{...opening,id:'small',width:24,height:36,quantity:3}]});
+ await f.run('pricing-save',{version:1,rateCents:2500,minimumAreaHundredths:2000});
+ const {quote:priced}=await f.run('quote-save',{id:q.id,version:q.version,fields:{useCurrentPricing:true}});
+ const {order}=await f.run('quote-convert',{id:q.id,version:priced.version});
+ const before=salesMetrics(await f.run('sales'));
+ assert.equal(before.quoted.cents,250000);
+ assert.equal(before.quoted.summary,'1 quote · 47.75 sq ft');
+ assert.equal(before.sold.cents,0);
+ const r=await f.run('order-confirm',confirmation(order,200000,60000));
+ const p=await f.run('order-payment',{id:order.id,version:r.order.version,payment:receipt('next',10000)});
+ const closed=await f.run('order-complete',{id:order.id,version:p.order.version});
+ const sales=await f.run('sales'),m=salesMetrics(sales);
+ assert.equal(m.quoted.cents,250000);
+ assert.equal(m.sold.cents,200000);
+ assert.equal(m.sold.summary,'1 order · 47.75 sq ft');
+ assert.equal(m.deposits.cents,60000);
+ assert.equal(m.received.cents,70000);
+ assert.equal(m.due.cents,130000);
+ for(const metric of Object.values(m))assert.equal(metric.rows.reduce((n,row)=>n+metric.value(row),0),metric.cents);
+ assert.match(metricBreakdown(sales,'due'),/contacts.html#order\//);
+ assert.match(salesOverview(sales),/\$1,300\.00/);
+ await f.run('sales-delete',{kind:'order',id:order.id,version:closed.order.version});
+ for(const metric of Object.values(salesMetrics(await f.run('sales'))))assert.equal(metric.cents,0);
+});
+
+test('home excludes unfinished quotes, voided receipts and full initial payments from deposits',async t=>{
+ const f=await fixture(t),q=await quote(f);
+ await f.run('quote-create',{id:'empty',contactId:q.contactId});
+ const draft=(await f.run('quote-create',{id:'incomplete',contactId:q.contactId})).quote;
+ await f.run('quote-save',{id:draft.id,version:draft.version,fields:{openings:[opening,{...opening,id:'unfinished',height:null}]}});
+ const {order}=await f.run('quote-convert',{id:q.id,version:q.version});
+ const confirmed=await f.run('order-confirm',confirmation(order,90000,50000));
+ const v=await f.run('order-payment-void',{id:order.id,version:confirmed.order.version,paymentId:'initial-1',reason:'Incorrect amount'});
+ const corrected=salesMetrics(await f.run('sales'));
+ assert.equal(corrected.quoted.rows.length,1);
+ assert.equal(corrected.received.cents,0);
+ assert.equal(corrected.deposits.cents,0);
+ await f.run('order-payment',{id:order.id,version:v.order.version,payment:receipt('full',90000)});
+ const paid=salesMetrics(await f.run('sales'));
+ assert.equal(paid.deposits.cents,0);
+ assert.equal(paid.received.cents,90000);
+ assert.equal(paid.due.rows.length,0);
+});
+
 test('confirmed order stores agreed price, receipt and balance and automatically reaches the shop exactly once',async t=>{
  const f=await fixture(t),q=await quote(f),{order}=await f.run('quote-convert',{id:q.id,version:q.version});
  assert.deepEqual((await f.run('sales')).financials,{soldCents:0,receivedCents:0,balanceCents:0,needsPricing:1});

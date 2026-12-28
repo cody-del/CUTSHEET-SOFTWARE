@@ -197,12 +197,70 @@
 @media(max-width:760px){.display-settings{align-items:flex-start;flex-direction:column;padding:20px}.text-size-options{max-width:100%}.text-size-options>div{flex-wrap:wrap}.text-size-options span{padding:10px 14px}}
 @media(max-width:480px){.text-size-options span{padding:10px}}
 
-/* Task-first home, with administrative summaries out of the daily path. */
+/* Owner home */
 .workflow-starts{grid-template-columns:repeat(3,minmax(0,1fr))}
 .workflow-starts article{display:flex;flex-direction:column;align-items:flex-start}
 .workflow-starts article p{flex:1}.workflow-starts .btn{margin-top:16px}
 .home-attention{display:block;padding:16px 20px;margin-bottom:24px;background:#fff7df;color:#463800;border:1px solid #e7d99c;border-radius:7px;text-decoration:none}
-.home-summary{margin-top:28px}.home-summary>summary{cursor:pointer;padding:14px 0;font-weight:600}.home-summary .financial-metrics{margin-top:12px}
+.sales-overview{margin-bottom:28px;container-type:inline-size;font-variant-numeric:tabular-nums}
+.sales-overview header,.overview-title{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px}
+.sales-overview header{justify-content:space-between;margin-bottom:12px}
+.overview-period,.overview-month{display:inline-flex;align-items:center}
+.overview-period{background:#f2f3f3;border-radius:8px;padding:3px;gap:2px;max-width:100%}
+.overview-period button,.overview-month button{font:inherit;font-size:calc(13px + var(--text-size-increase, 0pt));font-weight:550;background:transparent;color:#414649;border:0;border-radius:6px;min-height:38px;padding:6px 14px;cursor:pointer}
+.overview-period [aria-pressed="true"]{background:var(--workspace-charcoal);color:#fff}
+.overview-period [aria-pressed="false"]:hover,.overview-month button:enabled:hover{background:#e4e6e7}
+.overview-month button{font-size:24px;line-height:1;min-width:40px;padding:4px 8px}
+.overview-month button:disabled{color:#aeb1b3;cursor:default}
+.overview-month strong{min-width:9em;text-align:center;font-size:calc(13px + var(--text-size-increase, 0pt))}
+@container (max-width:700px){
+ .sales-overview header{flex-direction:column;align-items:stretch}
+ .overview-title{justify-content:space-between;min-height:38px}
+ .overview-period button{flex:1;padding:6px 4px;font-size:calc(12px + var(--text-size-increase, 0pt))}
+}
+@container (max-width:420px){
+ .overview-title{gap:4px}
+ .overview-month strong{min-width:auto;font-size:calc(12px + var(--text-size-increase, 0pt))}
+ .overview-month button{min-width:32px}
+}
+.sales-overview h2{margin:0;font-size:calc(17px + var(--text-size-increase, 0pt))}
+.sales-overview header span,.overview-metric small,.overview-record small{color:#606468;font-size:calc(12px + var(--text-size-increase, 0pt));line-height:1.5}
+.overview-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:#dedfe0;border:1px solid #dedfe0;border-radius:9px;overflow:hidden}
+.overview-metric{appearance:none;display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0;cursor:pointer;text-align:left;font:inherit;border:0;border-radius:0;color:#212325;background:#fff;padding:20px clamp(14px,1.55cqi,26px);overflow-wrap:anywhere}
+.overview-metric>span{display:flex;align-items:center;justify-content:space-between;gap:4px;color:#494e51;font-weight:550;font-size:calc(14px + var(--text-size-increase, 0pt))}
+.overview-metric svg{width:14px;height:14px;stroke:currentColor;stroke-width:1.5;fill:none;flex-shrink:0}
+.overview-metric strong{font-size:calc(clamp(21px,2.1cqi,30px) + var(--text-size-increase, 0pt));font-weight:650;letter-spacing:-.035em;line-height:1.25}
+.overview-metric[data-sales-metric="due"]{background:#f5f6f6}
+.overview-grid .overview-metric:hover,.overview-record:hover{background:#eef1f2}
+.overview-metric:focus-visible,.overview-record:focus-visible{outline:2px solid #252729;outline-offset:-3px}
+.sales-overview .field-help{margin:12px 0 0}
+#metric-dialog[open]{display:flex;flex-direction:column;max-width:600px;overflow:hidden;font-variant-numeric:tabular-nums}
+#metric-dialog .modal-heading{flex-shrink:0;gap:12px}
+#metric-dialog h2{overflow-wrap:anywhere}
+.overview-note{margin:0;padding:16px 24px;color:#51565a;font-size:calc(13px + var(--text-size-increase, 0pt));line-height:1.5;background:#f7f8f8}
+.overview-records{overflow-y:auto;overscroll-behavior:contain}
+.overview-record{display:flex;align-items:center;justify-content:space-between;padding:16px 24px;gap:12px;border-top:1px solid #e6e6e6;color:#202224;text-decoration:none;overflow-wrap:anywhere;font-size:calc(15px + var(--text-size-increase, 0pt))}
+.overview-record small{display:block;margin-top:4px}
+.overview-record strong{flex-shrink:0;max-width:48%}
+@container (max-width:950px){
+ .overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .overview-metric{gap:5px;padding:15px 18px}
+ .overview-metric:last-child{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 12px}
+ .overview-metric:last-child span{justify-content:start}
+ .overview-metric:last-child strong{grid-area:1/2/3/3}
+}
+@container (max-width:480px){
+ .overview-metric{padding:12px;gap:5px}
+ .overview-metric strong{font-size:calc(18px + var(--text-size-increase, 0pt))}
+ .overview-metric>span{font-size:calc(12px + var(--text-size-increase, 0pt))}
+ .overview-metric small{font-size:calc(11px + var(--text-size-increase, 0pt))}
+}
+@container (max-width:330px){
+ .overview-grid{grid-template-columns:minmax(0,1fr)}
+ .overview-grid .overview-metric{display:grid;grid-template-columns:1fr minmax(0,auto);align-items:center;gap:2px 6px}
+ .overview-grid .overview-metric span{justify-content:start}
+ .overview-grid .overview-metric strong{grid-area:1/2/3/3}
+}
 #recent-work{scroll-margin-top:20px}.workspace-row>div{min-width:0}.workspace-row strong,.workspace-row small{overflow-wrap:anywhere}
 @media(max-width:1000px){.workflow-starts{grid-template-columns:1fr}.workflow-starts article{padding:20px}.workflow-starts article p{margin-bottom:0}}
 @media(max-width:600px){.workspace-row{align-items:flex-start;flex-direction:column;gap:10px}.workspace-row>span{text-align:left}}
