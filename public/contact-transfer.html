@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Review contacts · 5-Day</title>
+<link rel="stylesheet" href="/styles.css">
+<style>
+body{display:block;overflow:auto;background:white}main{max-width:680px;margin:8vh auto;padding:24px}
+h1{margin:20px 0 8px}p{line-height:1.6}label{display:block;font-weight:600}
+textarea{display:block;width:100%;height:150px;margin:12px 0}button{margin-right:10px}
+</style>
+<main hidden>
+<a href="/contacts.html#contacts">← Contacts</a>
+<h1>Review contacts</h1>
+<p id="company"></p>
+<p>Only new contacts will be added. Existing records, orders and quotes stay unchanged.</p>
+<label for="rows">Contact rows</label>
+<textarea id="rows" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+<p id="status" role="status" aria-live="polite"></p>
+<button class="btn" id="preview" disabled>Review rows</button>
+<button class="btn primary" id="save" disabled>Add contacts</button>
+</main>
+<script type="module" src="/contact-transfer.js"></script>
+</html>

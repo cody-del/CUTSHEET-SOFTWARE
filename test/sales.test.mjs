@@ -630,3 +630,46 @@ test('EWF catalog totals survive save, reprice, order conversion and PDFs withou
  const restarted=createShopService({store:fileStore(f.path),password,secret});
  assert.equal((await restarted.run('sales-get',{kind:'order',id:order.id},f.owner)).totals.total,58600);
 });
+
+test('active contacts remain in displayed name order after edits',async t=>{
+  const f=await fixture(t);
+  for(const [id,firstName,lastName] of [['c1','Zoe','Apple'],['c2','amy','Clark'],['c3','Amy','Adams']]){
+    await f.run('contact-save',{id,version:0,fields:{...contact,firstName,lastName}});
+  }
+  const {contact:previous}=await f.run('sales-get',{kind:'contact',id:'c1'});
+  await f.run('contact-save',{id:'c1',version:1,fields:{...previous,phone:'555-0110'}});
+  assert.deepEqual((await f.run('sales')).contacts.map(c=>c.id),['c3','c2','c1']);
+});
+
+test('contact import validates before writing, never replaces data, and rejects stale reviews',async t=>{
+  const f=await fixture(t);
+  await f.run('contact-save',{id:'existing',version:0,fields:contact});
+  const {notes,...a}=contact;
+  const b={...a,firstName:'Brenda'},c={...a,firstName:'Carey'};
+  const rows=[a,b,c,b,{...a,address:'456 Other Address'}];
+  const p=await f.run('contact-import-preview',{rows});
+  assert.deepEqual([p.before,p.add,p.present,p.duplicates,p.check],[1,2,[1],[4],[5]]);
+  assert.equal((await f.run('sales')).contacts.length,1);
+  await assert.rejects(f.run('contact-import-preview',{rows:[b,contact]}),e=>e.status===400);
+  await assert.rejects(f.run('contact-import',{review:p.review,rows:[b]}),e=>e.status===409);
+  await f.run('contact-save',{id:'existing',version:1,fields:contact});
+  await assert.rejects(f.run('contact-import',{review:p.review,rows}),e=>e.status===409);
+  const {review}=await f.run('contact-import-preview',{rows});
+  const saved=await f.run('contact-import',{rows,review});
+  assert.equal(saved.created.length,2);
+  await assert.rejects(f.run('contact-import',{review,rows}),e=>e.status===409);
+  assert.equal((await f.run('contact-import-preview',{rows})).add,0);
+  const {contacts}=await f.run('sales');
+  assert.equal(contacts.length,3);
+  assert.equal(contacts[0].notes,notes);
+  assert.equal(contacts[1].notes,'');
+});
+
+test('contact batch handles 850 rows with shared details and retains distinct addresses',async t=>{
+  const f=await fixture(t);
+  const rows=Array.from({length:850},(_,i)=>({firstName:'Test',lastName:'A',phone:'',address:i+' Test Street',email:'a@example.com'}));
+  const {review,add}=await f.run('contact-import-preview',{rows});
+  assert.equal(add,850);
+  await f.run('contact-import',{rows,review});
+  assert.equal((await f.run('sales')).contacts.length,850);
+});
