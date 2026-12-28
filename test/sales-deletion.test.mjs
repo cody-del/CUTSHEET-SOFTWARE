@@ -48,6 +48,37 @@ test('delete/restore contacts preserves related records and prevents stale saves
  assert.equal((await f.run('sales')).deleted.contacts.length,0);
 });
 
+test('clearing a deleted contact is reversible, versioned and isolated from all related sales',async t=>{
+ const f=await fixture(t),id='contact-1',other='contact-2';
+ await f.run('contact-save',{id:other,version:0,fields:{...contact,firstName:'delete',lastName:'test'}});
+ await f.run('contact-save',{id:'active',version:0,fields:{...contact,firstName:'Active'}});
+ await assert.rejects(f.run('contact-archive',{id,version:1}),e=>e.status===409);
+ for(const target of [id,other])await f.run('sales-delete',{kind:'contact',id:target,version:1});
+ await f.run('sales-delete',{kind:'quote',id:'quote-1',version:(await f.run('sales')).quotes[0].version});
+ const before=await f.run('sales'),entry=deleted(before,'contact',id);
+ await assert.rejects(f.run('contact-archive',{id,version:1}),e=>e.status===409);
+ await assert.rejects(f.run('contact-archive',{id:'quote-1',version:1}),e=>e.status===404);
+ await f.run('contact-archive',{id,version:entry.version});
+ const after=await f.run('sales'),archived=after.archivedContacts[0];
+ assert.deepEqual(after.deleted.contacts,[deleted(before,'contact',other)]);
+ assert.deepEqual(after.archivedContacts,[{...entry,version:entry.version+1}]);
+ assert.deepEqual(after.contacts,before.contacts);
+ assert.deepEqual(after.deleted.quotes,before.deleted.quotes);
+ assert.deepEqual(after.orders,before.orders);
+ assert.equal((await f.run('sales-get',{kind:'order',id:f.order.id})).contact.email,contact.email);
+ assert.ok(readWorkspaceBackup(await f.run('workspace-backup')).contacts[id].archivedAt);
+ await assert.rejects(f.run('sales-restore',{kind:'contact',id,version:archived.version}),e=>e.status===409);
+ await assert.rejects(f.run('contact-archive',{id,version:archived.version}),e=>e.status===409);
+ await assert.rejects(f.run('contact-unarchive',{id,version:entry.version}),e=>e.status===409);
+ await f.run('contact-unarchive',{id,version:archived.version});
+ const returned=await f.run('sales');
+ assert.deepEqual(returned.archivedContacts,[]);
+ assert.deepEqual(returned.contacts,before.contacts);
+ assert.deepEqual(deleted(returned,'contact',id),{...entry,version:entry.version+2});
+ await f.run('sales-restore',{kind:'contact',id,version:entry.version+2});
+ assert.equal((await f.run('sales-get',{kind:'contact',id})).contact.notes,contact.notes);
+});
+
 test('deleting a quote leaves its order intact; stale links and PDF requests cannot use a deleted quote',async t=>{
  const f=await fixture(t),q=(await f.run('sales-get',{kind:'quote',id:'quote-1'})).record;
  await f.run('sales-delete',{kind:'quote',id:q.id,version:q.version});

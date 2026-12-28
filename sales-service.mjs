@@ -13,7 +13,7 @@ import {calculate,validateOpening,completeOpening} from './calculations.mjs';
 import {production} from './public/shop-state.js';
 import {formatContactAddress} from './public/contact-address.js';
 
-export const salesOperations=['company-get','company-save','sales','pricing-save','sales-get','sales-delete','sales-restore','contact-save','quote-create','quote-product','quote-save','quote-convert','order-release','order-confirm','order-payment','order-payment-void','order-specifications-save','order-complete','order-reopen'];
+export const salesOperations=['company-get','company-save','sales','pricing-save','sales-get','sales-delete','sales-restore','contact-save','contact-archive','contact-unarchive','quote-create','quote-product','quote-save','quote-convert','order-release','order-confirm','order-payment','order-payment-void','order-specifications-save','order-complete','order-reopen'];
 export class SalesError extends Error {constructor(status,message){super(message);this.status=status;}}
 const fail=(status,message)=>{throw new SalesError(status,message);};
 const identifier=value=>{if(typeof value!=='string'||!/^[-a-zA-Z0-9_]{1,64}$/.test(value)||['__proto__','constructor','prototype'].includes(value))fail(400,'Invalid record identifier.');return value;};
@@ -91,10 +91,23 @@ export async function runSales(state,operation,data,time,publish,actorName='Owne
   const active=collection=>Object.values(collection).filter(r=>!r.deletedAt);
   const recordSummary=q=>({...summary(q),customerName:contactName(q.customer||state.contacts[q.contactId]||{}),orderDeleted:!!state.orders[q.orderId]?.deletedAt});
   const orderSummary=q=>({...summary(q),released:!!state.jobs[q.id],productionStage:hasManufacturingLines(q)?removedFromProduction(state,q.id)?'removed':production(state.jobs[q.id]).key:null,financials:orderFinancials(q,quoteTotals(q).total),readiness:orderReadiness(q,!!state.jobs[q.id])});
+  // Keep deletedAt intact so linked records stay readable without reactivating the contact.
+  if(operation==='contact-archive'||operation==='contact-unarchive'){
+    const contact=get(state.contacts,data.id,true);
+    current(contact,data.version);
+    if(!contact.deletedAt)fail(409,'Only deleted contacts can be removed from Deleted.');
+    const archive=operation==='contact-archive';
+    if(archive===!!contact.archivedAt)fail(409,'This contact has already moved. Reload the list.');
+    if(archive){contact.archivedAt=time;contact.archivedBy=actorName;}
+    else{delete contact.archivedAt;delete contact.archivedBy;}
+    touch(contact);
+    return {ok:true,id:contact.id,version:contact.version};
+  }
   if(operation==='sales-delete'||operation==='sales-restore'){
     if(!['contact','quote','order'].includes(data.kind))fail(400,'Choose a contact, quote, or order.');
     const collection=state[data.kind+'s'],record=get(collection,data.id,true);current(record,data.version);
     const restoring=operation==='sales-restore';
+    if(data.kind==='contact'&&record.archivedAt)fail(409,'Return this contact to Deleted before restoring it.');
     if(restoring?!record.deletedAt:!!record.deletedAt)fail(409,restoring?'This record is already active.':'This record is already in Deleted.');
     if(restoring&&!(data.kind==='order'&&isOrderCompleted(record))&&(data.kind==='order'?activeOrders(active(collection)):active(collection)).length>=(data.kind==='contact'?2000:1000))fail(400,'Record capacity reached. Delete an active record before restoring this one.');
     const job=data.kind==='order'?state.jobs[record.id]:null;
@@ -124,8 +137,15 @@ export async function runSales(state,operation,data,time,publish,actorName='Owne
   }
   if(operation==='sales'){
     const orders=active(state.orders).map(q=>({...orderSummary(q),customerName:contactName(q.customer||state.contacts[q.contactId]||{})}));
-    const deleted=Object.fromEntries(['contacts','quotes','orders'].map(kind=>[kind,Object.values(state[kind]).filter(r=>r.deletedAt).map(r=>({id:r.id,name:kind==='contacts'?contactName(r):r.name,number:r.number,version:r.version,deletedAt:r.deletedAt}))]));
-    return {financials:salesFinancials(orders),pricing:state.pricing,productPricing:Object.fromEntries(PRODUCTS.map(product=>[product.id,pricingFor({productId:product.id})])),contacts:active(state.contacts).sort(byContactName),quotes:active(state.quotes).map(recordSummary),orders,deleted};
+    const deleted={contacts:[],quotes:[],orders:[]},archivedContacts=[];
+    for(const kind of Object.keys(deleted)){
+      for(const r of Object.values(state[kind])){
+        if(!r.deletedAt)continue;
+        const list=kind==='contacts'&&r.archivedAt?archivedContacts:deleted[kind];
+        list.push({id:r.id,name:kind==='contacts'?contactName(r):r.name,number:r.number,version:r.version,deletedAt:r.deletedAt});
+      }
+    }
+    return {financials:salesFinancials(orders),pricing:state.pricing,productPricing:Object.fromEntries(PRODUCTS.map(product=>[product.id,pricingFor({productId:product.id})])),contacts:active(state.contacts).sort(byContactName),quotes:active(state.quotes).map(recordSummary),orders,deleted,archivedContacts};
   }
   if(operation==='sales-get'){
     if(data.kind==='contact'){const contact=get(state.contacts,data.id);return {contact,quotes:active(state.quotes).filter(q=>q.contactId===contact.id).map(recordSummary),orders:active(state.orders).filter(q=>q.contactId===contact.id).map(orderSummary),cutSheets:Object.values(state.drafts||{}).filter(d=>d.contactId===contact.id).map(d=>({id:d.id,name:d.name,number:d.number,openingCount:d.openings.length,archived:d.archived,released:!!state.jobs[d.id],stage:state.jobs[d.id]?production(state.jobs[d.id]).label:'Draft'}))};}
