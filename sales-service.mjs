@@ -8,12 +8,12 @@ import {PRODUCTS,productId,productFor,productName,lineProduct,isManufacturingLin
 import {EWF_ID,validateEwfOpening} from './public/elegant.js';
 import {EWF_PRICING} from './public/ewf-catalog.js';
 import {BROADLEAF_ID,validateBroadleafOpening} from './public/broadleaf.js';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {calculate,validateOpening,completeOpening} from './calculations.mjs';
 import {production} from './public/shop-state.js';
 import {formatContactAddress} from './public/contact-address.js';
 
-export const salesOperations=['company-get','company-save','sales','pricing-save','sales-get','sales-delete','sales-restore','contact-save','quote-create','quote-product','quote-save','quote-convert','order-release','order-confirm','order-payment','order-payment-void','order-specifications-save','order-complete','order-reopen'];
+export const salesOperations=['company-get','company-save','sales','pricing-save','sales-get','sales-delete','sales-restore','contact-import-preview','contact-import','contact-save','quote-create','quote-product','quote-save','quote-convert','order-release','order-confirm','order-payment','order-payment-void','order-specifications-save','order-complete','order-reopen'];
 export class SalesError extends Error {constructor(status,message){super(message);this.status=status;}}
 const fail=(status,message)=>{throw new SalesError(status,message);};
 const identifier=value=>{if(typeof value!=='string'||!/^[-a-zA-Z0-9_]{1,64}$/.test(value)||['__proto__','constructor','prototype'].includes(value))fail(400,'Invalid record identifier.');return value;};
@@ -133,6 +133,39 @@ export async function runSales(state,operation,data,time,publish,actorName='Owne
     const record=get(data.kind==='quote'?state.quotes:state.orders,data.id);
     requireProduct(record);
     return {company:state.companyProfile||emptyCompanyProfile(),record:{...record,productId:productId(record)},contact:record.customer||get(state.contacts,record.contactId,true),orderDeleted:!!state.orders[record.orderId]?.deletedAt,totals:quoteTotals(record),previews:hasManufacturingLines(record)?record.openings.map(o=>isManufacturingLine(o,record)&&completeOpening(o)?calculate(o).louverLayout||null:null):[],productPricing:Object.fromEntries(PRODUCTS.map(p=>[p.id,pricingFor({productId:p.id})])),released:!!state.jobs[record.id],...(data.kind==='order'?{productionStage:hasManufacturingLines(record)?removedFromProduction(state,record.id)?'removed':production(state.jobs[record.id]).key:null,financials:orderFinancials(record,quoteTotals(record).total),readiness:orderReadiness(record,!!state.jobs[record.id])}:{})};
+  }
+  if(operation==='contact-import-preview'||operation==='contact-import'){
+    const rows=data.rows;
+    if(!Array.isArray(rows)||!rows.length||rows.length>850)fail(400,'Review 1–850 contact rows at a time.');
+    const existing=Object.values(state.contacts);
+    const versions=existing.map(c=>[c.id,c.version,c.deletedAt||0]).sort(([a],[b])=>a.localeCompare(b));
+    const review=createHash('sha256').update(JSON.stringify([versions,rows])).digest('hex');
+    const write=operation==='contact-import';
+    if(write&&data.review!==review)fail(409,'Contacts changed. Review the rows again before adding them.');
+    const norm=x=>(x||'').trim().replace(/\s+/g,' ').toLowerCase();
+    const key=c=>[norm(contactName(c)),(c.phone||'').replace(/\D/g,'').replace(/^1(?=\d{10}$)/,''),norm(c.email),norm(c.address).replace(/[,.]/g,'')];
+    const prior=existing.map(c=>({parts:key(c),deleted:Boolean(c.deletedAt)}));
+    const seen=new Set(),add=[],duplicates=[],present=[],check=[];
+    const allowed=['firstName','lastName','phone','email','address'];
+    const scratch={contacts:{}};
+    for(const [i,fields] of rows.entries()){
+      if(!fields||typeof fields!=='object'||Array.isArray(fields)||Object.keys(fields).some(k=>!allowed.includes(k))||
+          allowed.some(k=>typeof fields[k]!=='string'||fields[k].includes('\0')))fail(400,'Check the fields in row '+(i+1)+'.');
+      const id=randomUUID();
+      // Reuse contact validation in isolation. No existing contact can be modified.
+      const {contact}=await runSales(scratch,'contact-save',{id,version:0,fields},time);
+      delete scratch.contacts[id];
+      const parts=key(contact),serialized=JSON.stringify(parts);
+      if(seen.has(serialized)){duplicates.push(i+1);continue;}
+      seen.add(serialized);
+      if(prior.some(p=>!p.deleted&&JSON.stringify(p.parts)===serialized)){present.push(i+1);continue;}
+      if(prior.some(({parts:p})=>p[0]===parts[0]&&p.some((x,k)=>k>0&&x&&x===parts[k]))){check.push(i+1);continue;}
+      add.push(contact);
+    }
+    const before=active(state.contacts).length;
+    if(before+add.length>2000)fail(400,'Contact capacity reached.');
+    if(write)for(const c of add)state.contacts[c.id]=c;
+    return {review,before,add:add.length,duplicates,present,check,created:write?add.map(c=>c.id):[]};
   }
   if(operation==='contact-save'){
     const id=identifier(data.id),previous=state.contacts[id];if(previous){get(state.contacts,id);current(previous,data.version);}else if(data.version!==0)fail(409,'This contact no longer exists.');
