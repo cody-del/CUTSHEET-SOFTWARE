@@ -2,7 +2,7 @@ import {activeOrders} from './order-lifecycle.js';
 import {showBackupStatus,showBackupAlert} from './backup-status.js';
 import {accountStorage,accountFetch} from './account-storage.js';
 import './auth-guard.js';
-import {salesOverview,metricBreakdown,salesPeriod,shopDay} from './home-sales.js';
+import {salesOverview,metricBreakdown,salesPeriod,shopDay,goalForm,parseSalesGoal} from './home-sales.js';
 import {workspaceNav,escapeHTML as h,sessionValue,remember,keepScroll,restoreScroll,rememberReturn,installNavigationGuard,guardedNavigation} from './workspace-nav.js';
 import {shopRequest,cachedShop,warmWorkspace} from './shop-client.js';
 import {startWorkspaceSync,sameSnapshot} from './workspace-sync.js';
@@ -35,8 +35,10 @@ function home(){
   ...activeOrders(sales.orders).filter(o=>!o.financials?.confirmed||!o.manufacturingOpeningCount).map(o=>({id:o.id,at:o.updatedAt,url:'/contacts.html#order/'+o.id,name:label(sales.contacts.find(c=>c.id===o.contactId))||o.name,sub:o.number+' · '+o.name,next:o.financials?.confirmed?'View order':'Confirm sale & payment'}))];
  const unique=[...new Map(recent.map(x=>[x.id,x])).values()].sort((a,b)=>b.at-a.at).slice(0,8);
  const attention=board.jobs.filter(j=>schedule(j,Date.now()).tone==='attention').length+(board.pendingOrders||[]).filter(o=>o.readiness?.status==='blocked').length;
- return heading()+`<div data-backup-alert hidden role="status"></div>
- <div id="home-sales">${salesOverview(sales,salesPeriod(periodKey,overviewDay))}</div><dialog id="metric-dialog" aria-labelledby="metric-heading"></dialog>
+ return `<div data-backup-alert hidden role="status"></div>
+ <div id="home-sales">${salesOverview(sales,salesPeriod(periodKey,overviewDay),overviewDay)}</div>
+ <dialog id="metric-dialog" aria-labelledby="metric-heading"></dialog>
+ <dialog id="goal-dialog" aria-labelledby="goal-heading"></dialog>
  <section class="workflow-starts" aria-label="Start or continue work">
  <article><h2>New quote</h2><p>Choose a customer, add openings, and price the job.</p><a class="btn primary" href="/contacts.html#quotes?new=1">Create Quote</a></article>
  <article><h2>Make a cut sheet</h2><p>Enter ShutterSmart measurements for a job you already have.</p><button class="btn primary" id="new-draft">Create Cut Sheet</button></article>
@@ -103,7 +105,7 @@ function settings(){
 }
 const canSync=()=>!busy&&!draftDirty&&!companyDirty&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,textarea,select');
 // Ignore pre-dashboard sales snapshots until their measured areas and deposits arrive.
-const outdatedSales=sales=>sales&&(sales.quotes.some(q=>q.squareFeet==null)||sales.orders.some(o=>o.squareFeet==null||o.financials?.confirmed&&!o.activity));
+const outdatedSales=sales=>sales&&(!sales.salesGoal||sales.quotes.some(q=>q.squareFeet==null)||sales.orders.some(o=>o.squareFeet==null||o.financials?.confirmed&&!o.activity));
 function cachedPage(){
  if(session?.role!=='owner')return null;
  if(page==='settings')return cachedShop('company-get');
@@ -155,10 +157,50 @@ async function saveCompany(){
   render();notify(session.local?'Company details saved in this demo.':'Company details saved to your company account.');
  }finally{busy=false;if($('#save-company'))$('#save-company').disabled=false;}
 }
+function editSalesGoal(){
+ const dialog=$('#goal-dialog'),sales=data.sales;
+ dialog.innerHTML=goalForm(sales.salesGoal);
+ const form=$('#sales-goal-form'),input=$('#sales-goal-amount'),message=$('#goal-error');
+ const submit=form.querySelector('[type="submit"]');
+ dialog.oncancel=e=>{if(busy)e.preventDefault();};
+ $('#goal-cancel').onclick=()=>dialog.close();
+ async function save(amountCents){
+  if(busy)return;
+  busy=true;form.inert=true;
+  message.textContent='';
+  submit.textContent='Saving…';
+  try{
+   const result=await shopRequest('sales-goal-save',{version:sales.salesGoal.version,amountCents});
+   if(!dialog.isConnected||data?.sales!==sales)return;
+   sales.salesGoal=result.salesGoal;
+   dialog.close();
+   $('#home-sales').innerHTML=salesOverview(sales,salesPeriod(periodKey,overviewDay),overviewDay);
+   $('[data-set-goal]').focus({preventScroll:true});
+   notify(amountCents===null?'Monthly goal removed.':'Monthly goal saved.');
+  }catch(e){
+   if(e.status===409){
+    dialog.close();
+    await load({force:true});
+    notify('The goal changed on another device. Check the updated goal and try again.');
+   }else message.textContent=e.message;
+  }finally{busy=false;form.inert=false;submit.textContent='Save goal';}
+ }
+ form.onsubmit=e=>{
+  e.preventDefault();
+  const value=parseSalesGoal(input.value);
+  if(value===null){message.textContent='Enter an amount from $0.01 to $100,000,000 with up to two decimal places.';input.focus();return;}
+  return save(value);
+ };
+ const remove=$('#goal-remove');
+ if(remove)remove.onclick=()=>save(null);
+ dialog.showModal();
+ input.select();
+}
 function bind(){
  $('#home-sales')?.addEventListener('click',event=>{
   const button=event.target.closest('button');
   if(!button||button.disabled)return;
+  if(button.hasAttribute('data-set-goal'))return editSalesGoal();
   const {period,month,salesMetric}=button.dataset;
   if(salesMetric){
    const dialog=$('#metric-dialog');
@@ -172,7 +214,7 @@ function bind(){
   periodKey=selected.key;
   remember('home-period',periodKey);
   const panel=$('#home-sales');
-  panel.innerHTML=salesOverview(data.sales,selected);
+  panel.innerHTML=salesOverview(data.sales,selected,overviewDay);
   const next=step&&panel.querySelector('[aria-label="'+step+'"]:enabled');
   (next||panel.querySelector('[aria-pressed="true"]')).focus({preventScroll:true});
  });

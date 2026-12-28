@@ -13,7 +13,7 @@ import {calculate,validateOpening,completeOpening} from './calculations.mjs';
 import {production} from './public/shop-state.js';
 import {formatContactAddress} from './public/contact-address.js';
 
-export const salesOperations=['company-get','company-save','sales','pricing-save','sales-get','sales-delete','sales-restore','contact-save','contact-archive','contact-unarchive','quote-create','quote-product','quote-save','quote-convert','order-release','order-confirm','order-payment','order-payment-void','order-specifications-save','order-complete','order-reopen'];
+export const salesOperations=['company-get','company-save','sales','sales-goal-save','pricing-save','sales-get','sales-delete','sales-restore','contact-save','contact-archive','contact-unarchive','quote-create','quote-product','quote-save','quote-convert','order-release','order-confirm','order-payment','order-payment-void','order-specifications-save','order-complete','order-reopen'];
 export class SalesError extends Error {constructor(status,message){super(message);this.status=status;}}
 const fail=(status,message)=>{throw new SalesError(status,message);};
 const identifier=value=>{if(typeof value!=='string'||!/^[-a-zA-Z0-9_]{1,64}$/.test(value)||['__proto__','constructor','prototype'].includes(value))fail(400,'Invalid record identifier.');return value;};
@@ -143,6 +143,14 @@ export async function runSales(state,operation,data,time,publish,actorName='Owne
     if(supportsCutSheets(data))state.pricing=pricing;else state.productPricing[product.id]=pricing;
     return {productId:product.id,pricing};
   }
+  const salesGoal=state.salesGoal??{amountCents:null,version:0};
+  if(operation==='sales-goal-save'){
+    current(salesGoal,data.version);
+    const amountCents=data.amountCents===null?null:amount(data.amountCents,'monthly sales goal',10000000000);
+    if(amountCents===0)fail(400,'Enter a monthly sales goal greater than zero.');
+    state.salesGoal={amountCents,version:salesGoal.version+1,updatedAt:time};
+    return {salesGoal:state.salesGoal};
+  }
   if(operation==='sales'){
     const orders=active(state.orders).map(q=>({...orderSummary(q),activity:orderActivity(q),customerName:contactName(q.customer||state.contacts[q.contactId]||{})}));
     const deleted={contacts:[],quotes:[],orders:[]},archivedContacts=[];
@@ -153,7 +161,7 @@ export async function runSales(state,operation,data,time,publish,actorName='Owne
         list.push({id:r.id,name:kind==='contacts'?contactName(r):r.name,number:r.number,version:r.version,deletedAt:r.deletedAt});
       }
     }
-    return {financials:salesFinancials(orders),pricing:state.pricing,productPricing:Object.fromEntries(PRODUCTS.map(product=>[product.id,pricingFor({productId:product.id})])),contacts:active(state.contacts).sort(byContactName),quotes:active(state.quotes).map(recordSummary),orders,deleted,archivedContacts};
+    return {financials:salesFinancials(orders),salesGoal,pricing:state.pricing,productPricing:Object.fromEntries(PRODUCTS.map(product=>[product.id,pricingFor({productId:product.id})])),contacts:active(state.contacts).sort(byContactName),quotes:active(state.quotes).map(recordSummary),orders,deleted,archivedContacts};
   }
   if(operation==='sales-get'){
     if(data.kind==='contact'){const contact=get(state.contacts,data.id);return {contact,quotes:active(state.quotes).filter(q=>q.contactId===contact.id).map(recordSummary),orders:active(state.orders).filter(q=>q.contactId===contact.id).map(orderSummary),cutSheets:Object.values(state.drafts||{}).filter(d=>d.contactId===contact.id).map(d=>({id:d.id,name:d.name,number:d.number,openingCount:d.openings.length,archived:d.archived,released:!!state.jobs[d.id],stage:state.jobs[d.id]?production(state.jobs[d.id]).label:'Draft'}))};}
