@@ -23,6 +23,8 @@ const date=value=>{if(value==='')return '';if(typeof value!=='string'||!/^\d{4}-
 const get=(collection,id,includeDeleted=false)=>{const record=collection[identifier(id)];if(!record)fail(404,'This record was not found.');if(record.deletedAt&&!includeDeleted)fail(410,'This record is in Deleted. Restore it before using it.');return record;};
 const current=(record,version)=>{if(record.version!==version)fail(409,'This record changed on another device. Reload it before saving again.');};
 const contactName=c=>[c.firstName,c.lastName].filter(Boolean).join(' ');
+const contactOrder=new Intl.Collator('en-US',{sensitivity:'base',numeric:true});
+const byContactName=(a,b)=>contactOrder.compare(contactName(a),contactName(b))||a.id.localeCompare(b.id);
 function nextOrderNumber(state){
   // Reserve every issued number, including deleted orders and legacy O- numbers.
   const issued=Object.values(state.orders).map(o=>/^(?:O-)?(\d+)$/.exec(o.number||'')?.[1]).map(Number).filter(Number.isSafeInteger);
@@ -123,7 +125,7 @@ export async function runSales(state,operation,data,time,publish,actorName='Owne
   if(operation==='sales'){
     const orders=active(state.orders).map(q=>({...orderSummary(q),customerName:contactName(q.customer||state.contacts[q.contactId]||{})}));
     const deleted=Object.fromEntries(['contacts','quotes','orders'].map(kind=>[kind,Object.values(state[kind]).filter(r=>r.deletedAt).map(r=>({id:r.id,name:kind==='contacts'?contactName(r):r.name,number:r.number,version:r.version,deletedAt:r.deletedAt}))]));
-    return {financials:salesFinancials(orders),pricing:state.pricing,productPricing:Object.fromEntries(PRODUCTS.map(product=>[product.id,pricingFor({productId:product.id})])),contacts:active(state.contacts).sort((a,b)=>b.updatedAt-a.updatedAt),quotes:active(state.quotes).map(recordSummary),orders,deleted};
+    return {financials:salesFinancials(orders),pricing:state.pricing,productPricing:Object.fromEntries(PRODUCTS.map(product=>[product.id,pricingFor({productId:product.id})])),contacts:active(state.contacts).sort(byContactName),quotes:active(state.quotes).map(recordSummary),orders,deleted};
   }
   if(operation==='sales-get'){
     if(data.kind==='contact'){const contact=get(state.contacts,data.id);return {contact,quotes:active(state.quotes).filter(q=>q.contactId===contact.id).map(recordSummary),orders:active(state.orders).filter(q=>q.contactId===contact.id).map(orderSummary),cutSheets:Object.values(state.drafts||{}).filter(d=>d.contactId===contact.id).map(d=>({id:d.id,name:d.name,number:d.number,openingCount:d.openings.length,archived:d.archived,released:!!state.jobs[d.id],stage:state.jobs[d.id]?production(state.jobs[d.id]).label:'Draft'}))};}

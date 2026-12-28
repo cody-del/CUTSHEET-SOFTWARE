@@ -630,3 +630,13 @@ test('EWF catalog totals survive save, reprice, order conversion and PDFs withou
  const restarted=createShopService({store:fileStore(f.path),password,secret});
  assert.equal((await restarted.run('sales-get',{kind:'order',id:order.id},f.owner)).totals.total,58600);
 });
+
+test('active contacts remain in displayed name order after edits',async t=>{
+  const f=await fixture(t);
+  for(const [id,firstName,lastName] of [['c1','Zoe','Apple'],['c2','amy','Clark'],['c3','Amy','Adams']]){
+    await f.run('contact-save',{id,version:0,fields:{...contact,firstName,lastName}});
+  }
+  const {contact:previous}=await f.run('sales-get',{kind:'contact',id:'c1'});
+  await f.run('contact-save',{id:'c1',version:1,fields:{...previous,phone:'555-0110'}});
+  assert.deepEqual((await f.run('sales')).contacts.map(c=>c.id),['c3','c2','c1']);
+});
