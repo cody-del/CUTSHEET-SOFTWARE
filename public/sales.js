@@ -42,14 +42,29 @@ function render(){const {kind}=route();document.title=({contacts:'Contacts',cont
 const deletedView=()=>new URLSearchParams(location.hash.split('?')[1]||'').get('deleted')==='1';
 function deleteButton(kind,record,full=false){return `<button type="button" class="${full?'btn':'text-btn'} record-delete" data-delete-kind="${kind}" data-record-id="${h(record.id)}" aria-label="Delete ${kind} ${h(kind==='contact'?name(record):record.number)}">Delete${full?' '+kind:''}</button>`;}
 function listResults(kind){if(error)return '<p class="sales-empty">The records could not be loaded. Select Reload above to try again.</p>';return deletedView()?deletedRows(kind):kind==='contacts'?contactRows():recordRows(filteredRecords(kind),kind==='orders'?'order':'quote');}
+const removedView=kind=>kind==='contacts'&&deletedView()&&new URLSearchParams(location.hash.split('?')[1]).get('removed')==='1';
+function deletedHelp(kind){
+ if(kind!=='contacts')return 'Deleted records stay here until you restore them.';
+ if(removedView(kind))return '<a href="#contacts?deleted=1">← Back to Deleted</a> · Removed contacts';
+ return 'Restore a contact to make it active again.'+(all.archivedContacts?.length?' <a href="#contacts?deleted=1&removed=1">View removed contacts</a>':'');
+}
 function deletedRows(kind){
- const records=(all.deleted?.[kind]||[]).filter(r=>[r.name,r.number].join(' ').toLowerCase().includes(search.toLowerCase()));
- return records.length?`<div class="sales-table"><table><thead><tr><th>${h(kind.toUpperCase())}</th><th>DELETED</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>${[...records].sort((a,b)=>b.deletedAt-a.deletedAt).map(r=>`<tr><td><strong>${h([r.number,r.name].filter(Boolean).join(' · '))}</strong></td><td>${date(r.deletedAt)}</td><td class="record-actions"><button type="button" class="btn" data-restore-kind="${kind.slice(0,-1)}" data-record-id="${h(r.id)}" aria-label="Restore ${h(r.number||r.name)}">Restore</button></td></tr>`).join('')}</tbody></table></div>`:`<div class="sales-empty">${search?'No matching deleted records.':'No deleted '+h(kind)+'.'}</div>`;
+ const removed=removedView(kind);
+ const records=((removed?all.archivedContacts:all.deleted?.[kind])||[]).filter(r=>[r.name,r.number].join(' ').toLowerCase().includes(search.toLowerCase()));
+ if(!records.length)return `<div class="sales-empty">${search?'No matching records.':removed?'No removed contacts.':'No deleted '+h(kind)+'.'}</div>`;
+ function actions(r){
+  const id=h(r.id),label=h(r.number||r.name);
+  if(removed)return `<button type="button" class="btn" data-unarchive-contact="${id}" aria-label="Return ${label} to Deleted">Return to Deleted</button>`;
+  const restore=`<button type="button" class="btn" data-restore-kind="${kind.slice(0,-1)}" data-record-id="${id}" aria-label="Restore ${label}">Restore</button>`;
+  return kind==='contacts'?restore+` <button type="button" class="text-btn record-delete" data-archive-contact="${id}" aria-label="Remove ${label} from Deleted">Remove</button>`:restore;
+ }
+ const rows=records.sort((a,b)=>b.deletedAt-a.deletedAt).map(r=>`<tr><td><strong>${h([r.number,r.name].filter(Boolean).join(' · '))}</strong></td><td>${date(r.deletedAt)}</td><td class="record-actions">${actions(r)}</td></tr>`).join('');
+ return `<div class="sales-table"><table><thead><tr><th>${h(kind.toUpperCase())}</th><th>DELETED</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function listPage(kind){
  const deleted=deletedView(),title=kind==='contacts'?'Contacts':kind==='orders'?'Orders':'Quotes';
  const tabs=`<nav class="record-tabs" aria-label="${title} view"><a href="#${kind}" ${!deleted?'aria-current="page"':''}>Active</a><a href="#${kind}?deleted=1" ${deleted?'aria-current="page"':''}>Deleted${all.deleted?.[kind]?.length?' ('+all.deleted[kind].length+')':''}</a></nav>`;
- return heading(title,'',kind==='contacts'?button('New contact','new-contact',true):button('Create Quote','new-quote',true))+tabs+(deleted?'<p class="field-help deleted-help">Deleted records stay here until you restore them.</p>':kind==='orders'?'<p class="field-help deleted-help">Completed orders are saved under each customer in <a href="#contacts">Contacts</a>.</p>'+financialMetrics(all.financials||{}):'')+`<div class="workspace-toolbar"><input id="sales-search" aria-label="Search ${kind}" placeholder="Search ${kind}…" value="${h(search)}"></div><div id="list-results">${listResults(kind)}</div>`;
+ return heading(title,'',kind==='contacts'?button('New contact','new-contact',true):button('Create Quote','new-quote',true))+tabs+(deleted?`<p class="field-help deleted-help">${deletedHelp(kind)}</p>`:kind==='orders'?'<p class="field-help deleted-help">Completed orders are saved under each customer in <a href="#contacts">Contacts</a>.</p>'+financialMetrics(all.financials||{}):'')+`<div class="workspace-toolbar"><input id="sales-search" aria-label="Search ${kind}" placeholder="Search ${kind}…" value="${h(search)}"></div><div id="list-results">${listResults(kind)}</div>`;
 }
 function filteredRecords(kind){return (kind==='orders'?activeOrders(all.orders):all.quotes).filter(q=>[q.number,q.name,q.productNames,q.customerName||name(all.contacts.find(c=>c.id===q.contactId)||{})].join(' ').toLowerCase().includes(search.toLowerCase()));}
 function contactRows(){const list=all.contacts.filter(c=>[name(c),c.email,c.phone,c.address].join(' ').toLowerCase().includes(search.toLowerCase()));return list.length?`<div class="sales-table"><table><thead><tr><th>CONTACT</th><th>PHONE</th><th>QUOTES</th><th>ORDERS</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>${list.map(c=>`<tr><td><a href="#contact/${h(c.id)}">${h(name(c))}</a><small>${h(c.email||c.address||'')}</small></td><td>${h(c.phone||'—')}</td><td>${all.quotes.filter(q=>q.contactId===c.id).length}</td><td>${all.orders.filter(q=>q.contactId===c.id).length}</td><td class="record-actions">${deleteButton('contact',c)}</td></tr>`).join('')}</tbody></table></div>`:`<div class="sales-empty">${search?'No matching contacts.':'Add your first contact to start a quote.'}</div>`;}
@@ -188,6 +203,22 @@ function deleteRecord(kind,id){
   navigateState('/contacts.html#'+kind+'s?deleted=1');toast(kind[0].toUpperCase()+kind.slice(1)+' moved to Deleted.');
  },'#modal-error');
 }
+function archiveContact(id,undo){
+ if(busy||route().kind!=='contacts'||!deletedView()||removedView('contacts')!==undo)return;
+ const record=(undo?all.archivedContacts:all.deleted?.contacts)?.find(r=>r.id===id);
+ if(!record)return;
+ const move=async()=>{
+  await shopRequest(undo?'contact-unarchive':'contact-archive',{id,version:record.version});
+  if(!undo)$('#sales-dialog').close();
+  await load({force:true});
+  toast(undo?'Contact returned to Deleted.':'Contact removed from Deleted.');
+ };
+ if(undo)return task(move);
+ modal('Remove from Deleted?',`<p><strong>${h(record.name)}</strong> · Deleted ${date(record.deletedAt)}</p>
+ <p class="delete-explanation">Quotes, orders and cut sheets will stay unchanged. You can undo this under “View removed contacts”.</p>`,
+ '<button type="button" class="btn primary" id="confirm-archive-contact">Remove from Deleted</button>');
+ $('#confirm-archive-contact').onclick=()=>task(move,'#modal-error');
+}
 function restoreRecord(kind,id){
  const record=all.deleted?.[kind+'s']?.find(r=>r.id===id);if(!record)return;
  return task(async()=>{await shopRequest('sales-restore',{kind,id,version:record.version});navigateState('/contacts.html#'+kind+'/'+id);toast(kind[0].toUpperCase()+kind.slice(1)+' restored.');});
@@ -215,7 +246,15 @@ async function persistForm(){
  else throw new Error('Save this form before leaving.');
  dirty=false;
 }
-document.addEventListener('click',e=>{const remove=e.target.closest?.('[data-delete-kind]'),restore=e.target.closest?.('[data-restore-kind]');if(remove)deleteRecord(remove.dataset.deleteKind,remove.dataset.recordId);if(restore)restoreRecord(restore.dataset.restoreKind,restore.dataset.recordId);});
+document.addEventListener('click',e=>{
+ const target=e.target.closest?.('button');
+ if(!target)return;
+ const {deleteKind,restoreKind,recordId,archiveContact:removeId,unarchiveContact:returnId}=target.dataset;
+ if(deleteKind)deleteRecord(deleteKind,recordId);
+ else if(restoreKind)restoreRecord(restoreKind,recordId);
+ else if(removeId)archiveContact(removeId,false);
+ else if(returnId)archiveContact(returnId,true);
+});
 document.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;keepScroll('sales:'+route().kind);if(a.dataset.record)rememberReturn(a.dataset.record,location.pathname+location.hash,route().kind==='contact'?name(detail.contact):route().kind==='orders'?'Orders':'Quotes');},true);
 window.addEventListener('shop-access-reset',()=>{session=null;all={contacts:[],quotes:[],orders:[],pricing:{}};detail=null;$('#sales-dialog').close();render();});
 installNavigationGuard({autoSave:()=>!!$('#quote-form')&&!modalDirty,saveLabel:()=>route().kind==='order'&&$('#order-confirm-form')?orderConfirmationLabel(detail):'Save and leave',isDirty:()=>dirty||modalDirty,save:persistForm,discard:()=>{quoteAutosave.reset();dirty=false;modalDirty=false;},onRoute:load});
