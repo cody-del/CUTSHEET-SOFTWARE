@@ -13,7 +13,7 @@ import {workerResponse} from './worker-view.mjs';
 import {revisionOperations,runRevision} from './job-revisions.mjs';
 import {saveShopCode,verifyShopCode,shopAccessStatus} from './shop-access.mjs';
 
-const readOperations=new Set(['contact-import-preview','session','jobs','dashboard','job-get','company-get','workspace','workspace-backup','sales','sales-get','draft-get','job-revision-get','job-revision-preview']);
+const readOperations=new Set(['session','jobs','dashboard','job-get','company-get','workspace','workspace-backup','sales','sales-get','draft-get','job-revision-get','job-revision-preview']);
 const hash=s=>createHash('sha256').update(String(s)).digest('hex');
 const equal=(a,b)=>timingSafeEqual(Buffer.from(hash(a)),Buffer.from(hash(b)));
 const idPattern=/^[a-zA-Z0-9_-]{1,64}$/;
